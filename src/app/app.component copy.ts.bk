@@ -1,0 +1,207 @@
+import { Component, ViewChild, ElementRef, AfterViewInit } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import * as pdfjsLib from 'pdfjs-dist';
+import { createWorker } from 'tesseract.js';
+import { BBox } from './model/bbox.model';
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  imports: [CommonModule],
+  templateUrl: './app.component.html',
+})
+export class AppComponent implements AfterViewInit {
+  @ViewChild('canvas') canvasRef!: ElementRef<HTMLCanvasElement>;
+
+  canvas!: HTMLCanvasElement;
+  ctx!: CanvasRenderingContext2D;
+
+  pdfDoc: any;
+  imageData: ImageData | null = null;
+
+  scale = 1.5;
+
+  boxes: BBox[] = [];
+  activeBox: BBox | null = null;
+
+  dragging = false;
+  resizing = false;
+
+  offsetX = 0;
+  offsetY = 0;
+
+  worker: any;
+
+  constructor() {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = '/assets/pdf.worker.min.mjs';
+  }
+
+  async ngAfterViewInit() {
+    this.canvas = this.canvasRef.nativeElement;
+    this.ctx = this.canvas.getContext('2d')!;
+    this.worker = await createWorker('vie');
+
+    this.initEvents();
+  }
+
+  async onFileSelected(event: Event) {
+    const file = (event.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+
+    const buffer = await file.arrayBuffer();
+    this.pdfDoc = await pdfjsLib.getDocument({ data: buffer }).promise;
+
+    await this.renderPDF();
+  }
+
+  async renderPDF() {
+    const page = await this.pdfDoc.getPage(1);
+    const viewport = page.getViewport({ scale: this.scale });
+
+    this.canvas.width = viewport.width;
+    this.canvas.height = viewport.height;
+
+    await page.render({
+      canvasContext: this.ctx,
+      viewport,
+    }).promise;
+
+    this.imageData = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
+
+    this.renderAll();
+  }
+
+  renderAll() {
+    if (!this.imageData) return;
+
+    this.ctx.putImageData(this.imageData, 0, 0);
+
+    for (const box of this.boxes) {
+      this.drawBox(box);
+    }
+  }
+
+  drawBox(box: BBox) {
+    this.ctx.strokeStyle = 'red';
+    this.ctx.lineWidth = 2;
+
+    this.ctx.strokeRect(box.x, box.y, box.w, box.h);
+
+    // draw handles
+    const handles = this.getHandles(box);
+
+    this.ctx.fillStyle = 'blue';
+    handles.forEach((h) => {
+      this.ctx.fillRect(h.x - 4, h.y - 4, 8, 8);
+    });
+
+    // draw text
+    if (box.text) {
+      this.ctx.fillStyle = 'green';
+      this.ctx.font = '14px Arial';
+      this.ctx.fillText(box.text, box.x, box.y - 5);
+    }
+  }
+
+  getHandles(box: BBox) {
+    return [
+      { x: box.x, y: box.y, type: 'tl' },
+      { x: box.x + box.w, y: box.y, type: 'tr' },
+      { x: box.x, y: box.y + box.h, type: 'bl' },
+      { x: box.x + box.w, y: box.y + box.h, type: 'br' },
+    ];
+  }
+
+  initEvents() {
+    this.canvas.addEventListener('mousedown', (e) => {
+      const { x, y } = this.getXY(e);
+
+      // check handle
+      for (const box of this.boxes) {
+        const handle = this.getHandles(box).find(
+          (h) => Math.abs(h.x - x) < 10 && Math.abs(h.y - y) < 10,
+        );
+
+        if (handle) {
+          this.activeBox = box;
+          this.resizing = true;
+          return;
+        }
+      }
+
+      // check drag
+      const box = this.boxes.find((b) => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h);
+
+      if (box) {
+        this.activeBox = box;
+        this.dragging = true;
+
+        this.offsetX = x - box.x;
+        this.offsetY = y - box.y;
+      }
+    });
+
+    this.canvas.addEventListener('mousemove', (e) => {
+      if (!this.activeBox) return;
+
+      const { x, y } = this.getXY(e);
+
+      if (this.dragging) {
+        this.activeBox.x = x - this.offsetX;
+        this.activeBox.y = y - this.offsetY;
+      }
+
+      if (this.resizing) {
+        this.activeBox.w = x - this.activeBox.x;
+        this.activeBox.h = y - this.activeBox.y;
+      }
+
+      this.renderAll();
+    });
+
+    this.canvas.addEventListener('mouseup', () => {
+      this.dragging = false;
+      this.resizing = false;
+    });
+  }
+
+  getXY(e: MouseEvent) {
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+    };
+  }
+
+  addBBox() {
+    this.boxes.push({
+      id: Date.now(),
+      x: 100,
+      y: 100,
+      w: 200,
+      h: 120,
+    });
+
+    this.renderAll();
+  }
+
+  async runOCR() {
+    for (const box of this.boxes) {
+      const crop = document.createElement('canvas');
+      crop.width = box.w;
+      crop.height = box.h;
+
+      const ctx = crop.getContext('2d')!;
+
+      ctx.drawImage(this.canvas, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+
+      const {
+        data: { text },
+      } = await this.worker.recognize(crop.toDataURL());
+
+      box.text = text;
+    }
+
+    this.renderAll();
+  }
+}

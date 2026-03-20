@@ -1,0 +1,5 @@
+<input type="file" (change)="onFile($event)" />
+
+<div *ngFor="let p of pages; let i = index">
+  <app-pdf-page [page]="p" [pageIndex]="i"></app-pdf-page>
+</div>

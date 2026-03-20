@@ -1,0 +1,9 @@
+.page {
+  margin-bottom: 30px;
+  position: relative;
+}
+
+canvas {
+  border: 1px solid black;
+  display: block;
+}

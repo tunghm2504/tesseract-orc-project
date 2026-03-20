@@ -1,0 +1,6 @@
+<input type="file" (change)="onFileSelected($event)" />
+
+<button (click)="addBBox()">➕ BBox</button>
+<button (click)="runOCR()">OCR</button>
+
+<canvas #canvas></canvas>

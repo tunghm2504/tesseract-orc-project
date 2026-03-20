@@ -1,0 +1,20 @@
+.canvas-wrapper {
+  position: relative;
+  display: inline-block;
+}
+
+/* PDF */
+.pdf-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+}
+
+/* Fabric */
+.fabric-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 999; /* luôn trên */
+}
